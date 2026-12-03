@@ -1,7 +1,7 @@
 """Install a portable receiver desk and replay actual reservation transitions."""
 from runtime.errors import BusinessError
 
-from domain import device_ranking, equipment_desk, event_map, group_book, loan_desk
+from domain import device_ranking, equipment_desk, event_map, group_book, loan_desk, loan_receipts
 
 MEETING="CAP-FAIR"
 SESSION="TAKE-3600"
@@ -82,9 +82,15 @@ def demo(conn):
         loan_desk.visit(conn,device_visit(unit,"collect",f"HAND-{index}",3540))
         loan_desk.visit(conn,device_visit(unit,"return",f"BACK-{index}",4820))
     moved=device_ranking.propose(conn,{"request":waiting["code"],"offer":"OFFER-PROMOTED","limit":3})
+    receipt=loan_receipts.file_receipt(conn,{"receipt":"RC-HAND-1","reservation":reservation["reserved"][0]["code"],
+                                             "version":1,"usable":True})
+    after_receipt=device_ranking.propose(conn,{"request":waiting["code"],"offer":"OFFER-SAMPLED","limit":3})
     return {
         "event":event_map.roster(conn,{"event":MEETING})["event"],"initial_queue_later":blocked["status"],
         "promoted":moved["status"],"early_pickup_guard":rejected,
         "initial_devices":selected,"handoff":group_book.status(conn,{"request":main["code"]}),
+        "receipt_sampled":receipt["sampled"],
+        "stale_after_receipt":[row["offer"] for row in receipt["stale_offers"]],
+        "sampled_promoted":after_receipt["status"],
         "device_summary":equipment_desk.condition_report(conn,{"event":MEETING}),
     }

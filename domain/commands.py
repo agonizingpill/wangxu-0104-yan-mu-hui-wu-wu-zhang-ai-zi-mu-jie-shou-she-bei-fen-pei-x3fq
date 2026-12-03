@@ -1,5 +1,5 @@
 """Caption desk commands exposed identically over CLI and HTTP."""
-from domain import device_ranking, equipment_desk, event_map, group_book, loan_desk
+from domain import device_ranking, equipment_desk, event_map, group_book, loan_desk, loan_receipts
 from domain.input import code
 
 ANY = ("admin", "operator", "viewer")
@@ -37,6 +37,10 @@ OPERATIONS = {
     "offer-history":bind(device_ranking.history,STAFF),"readiness-grid":bind(device_ranking.readiness,STAFF),"sign-reservation":bind(loan_desk.reserve,ADMIN),
     "record-visit":bind(loan_desk.visit,STAFF),"cancel-reservation":bind(loan_desk.cancel,ADMIN),
     "desk-loans":bind(loan_desk.active_desk,STAFF),
+    "record-receipt":bind(loan_receipts.file_receipt,STAFF),
+    "withdraw-receipt":bind(loan_receipts.withdraw_receipt,ADMIN),
+    "receipt-ledger":bind(loan_receipts.ledger,ANY),
 }
 NO_REPLAY = frozenset({"event-map","device-list","condition-report","read-device","group-card",
-                       "waiting-list","request-status","compare-offer","offer-history","desk-loans","readiness-grid"})
+                       "waiting-list","request-status","compare-offer","offer-history","desk-loans","readiness-grid",
+                       "receipt-ledger"})

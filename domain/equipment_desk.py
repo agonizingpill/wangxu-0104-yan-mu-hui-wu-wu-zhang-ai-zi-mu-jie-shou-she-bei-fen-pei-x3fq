@@ -129,7 +129,7 @@ def observed(conn, data):
     return {"line": line, "mode": mode, "usable": used, "reference": ref}
 
 
-def evidence(conn, event_key):
+def observation_votes(conn, event_key):
     return {
         (row["line"], row["mode"]): (row["success"], row["total"])
         for row in conn.execute(
@@ -139,6 +139,55 @@ def evidence(conn, event_key):
             """, (event_key,),
         )
     }
+
+
+def receipt_provenance(conn, event_key):
+    """Effective actual-loan receipt per borrowing: highest filed version, signed for only."""
+    return [dict(row) for row in conn.execute(
+        """
+        SELECT r.receipt,r.reservation,r.version,r.usable,l.device,d.model,d.mode,l.state AS loan_state
+        FROM loan_receipts r
+        JOIN loan_reservations l ON l.code=r.reservation
+        JOIN caption_devices d ON d.code=l.device
+        JOIN caption_requests q ON q.code=l.request
+        JOIN caption_sessions s ON s.code=q.session
+        WHERE s.event=? AND r.state='filed' AND l.state IN ('collected','returned')
+        AND r.version=(SELECT MAX(x.version) FROM loan_receipts x
+                       WHERE x.reservation=r.reservation AND x.state='filed')
+        ORDER BY r.reservation,r.version,r.receipt
+        """, (event_key,),
+    )]
+
+
+def receipt_votes(conn, event_key):
+    votes = {}
+    for row in receipt_provenance(conn, event_key):
+        line, mode = row["model"], row["mode"]
+        success, total = votes.get((line, mode), (0, 0))
+        votes[(line, mode)] = (success + int(row["usable"]), total + 1)
+    return votes
+
+
+def evidence(conn, event_key):
+    votes = dict(observation_votes(conn, event_key))
+    for key, (success, total) in receipt_votes(conn, event_key).items():
+        seen, counted = votes.get(key, (0, 0))
+        votes[key] = (seen + success, counted + total)
+    return votes
+
+
+def vote_summary(conn, event_key):
+    observed = observation_votes(conn, event_key)
+    sampled = receipt_votes(conn, event_key)
+    return [
+        {
+            "model": line, "mode": mode, "observations": observed.get((line, mode), (0, 0))[1],
+            "receipt_votes": sampled.get((line, mode), (0, 0))[1],
+            "usable": observed.get((line, mode), (0, 0))[0] + sampled.get((line, mode), (0, 0))[0],
+            "samples": observed.get((line, mode), (0, 0))[1] + sampled.get((line, mode), (0, 0))[1],
+        }
+        for line, mode in sorted(set(observed) | set(sampled))
+    ]
 
 
 def list_for(conn, data):

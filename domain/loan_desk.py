@@ -1,6 +1,7 @@
 """Sign a complete group reservation, confirm real pickup and return equipment."""
 import json
 
+from runtime.dispatch import canonical
 from runtime.errors import BusinessError
 
 from domain import device_ranking, equipment_desk, event_map, group_book
@@ -25,6 +26,15 @@ def verify_collection_choice(conn, request, offer, device_codes):
     return selected
 
 
+def evidence_stamp(conn, session):
+    return canonical({
+        "history":[(line,mode,win,total) for (line,mode),(win,total) in sorted(
+            equipment_desk.evidence(conn,session["event"]).items())],
+        "receipts":[(row["receipt"],row["version"],row["usable"],row["reservation"])
+                    for row in equipment_desk.receipt_provenance(conn,session["event"])],
+    })
+
+
 def reserve(conn, data):
     request = group_book.item(conn,code(data,"request"))
     _, session = group_book.ensure_waiting(conn,request)
@@ -32,14 +42,15 @@ def reserve(conn, data):
     signature = code(data,"signature")
     device_codes = rows(data,"devices",40)
     selected = verify_collection_choice(conn,request,offer,device_codes)
+    evidence = evidence_stamp(conn,session)
     bookings = []
     for index,serial in enumerate(sorted(selected),1):
         key = f"{signature}-{index:02}"
         conn.execute(
             """
-            INSERT INTO loan_reservations(code,request,device,offer,lease_starts,lease_ends,signature)
-            VALUES(?,?,?,?,?,?,?)
-            """, (key,request["code"],serial,offer["offer"],session["starts"],session["ends"],key),
+            INSERT INTO loan_reservations(code,request,device,offer,lease_starts,lease_ends,signature,evidence_snapshot)
+            VALUES(?,?,?,?,?,?,?,?)
+            """, (key,request["code"],serial,offer["offer"],session["starts"],session["ends"],key,evidence),
         )
         bookings.append(reservation(conn,key))
     conn.execute("UPDATE caption_requests SET state='reserved' WHERE code=?",(request["code"],))

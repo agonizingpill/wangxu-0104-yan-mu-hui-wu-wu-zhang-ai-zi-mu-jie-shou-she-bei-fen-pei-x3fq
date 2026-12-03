@@ -52,6 +52,7 @@ def snapshot(conn, current):
     top = group_book.oldest_compatible(conn,point,current)
     inventory = equipment_desk.list_for(conn,{"event":point["event"]})["devices"]
     history = equipment_desk.evidence(conn,point["event"])
+    receipts = equipment_desk.receipt_provenance(conn,point["event"])
     current_items, rejected, versions = [], {}, []
     for item in inventory:
         blocker = equipment_desk.fit(conn,item,point,current)
@@ -64,6 +65,7 @@ def snapshot(conn, current):
         "version":PROTOCOL,"session":point["version"],"group":group["version"],
         "top":top,"stock":versions,
         "history":[(line,mode,win,total) for (line,mode),(win,total) in sorted(history.items())],
+        "receipts":[(row["receipt"],row["version"],row["usable"],row["reservation"]) for row in receipts],
     }).encode()).hexdigest()
     return stamp,point,top,current_items,rejected
 
@@ -91,6 +93,7 @@ def propose(conn, data):
     result = {
         "offer":identifier,"request":request["code"],"session_version":point["version"],
         "snapshot":stamp,"status":status,"queue_head":top["code"],"options":options,"blocked":rejected,
+        "votes":equipment_desk.vote_summary(conn,point["event"]),
     }
     conn.execute("INSERT INTO ranking_offers VALUES(?,?,?,?)",(identifier,request["code"],stamp,canonical(result)))
     return result
